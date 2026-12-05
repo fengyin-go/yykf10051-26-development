@@ -66,6 +66,21 @@ class Store:
     def find(self, module, entry_id):
         return next((row for row in self.rows(module) if row["id"] == entry_id), None)
 
+    def write_records(self, module, records):
+        """在同一写事务内落另一个模块的记录，供跨模块同步使用。"""
+        active = self.active.get()
+        encoded = json.dumps(records, ensure_ascii=False)
+        if active:
+            db, current, _ = active
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?", (encoded, module)
+            )
+            return
+        with closing(self.connect()) as db, db:
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?", (encoded, module)
+            )
+
     def overview(self):
         with closing(self.connect()) as db:
             modules = []

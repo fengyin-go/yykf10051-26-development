@@ -82,6 +82,19 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
     return entry
 
 
+@router.get("/{module}/{entry_id}/correction", response_model=dict)
+def get_correction(module: str, entry_id: int) -> dict[str, Any]:
+    """轴重校正核对：原始读数、两张候选表与已采用结果分开展示。"""
+    service = require_service(module)
+    detail = getattr(service, "correction_detail", None)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"{module} 没有轴重校正口径")
+    payload = detail(entry_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在或已归档")
+    return payload
+
+
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
@@ -94,5 +107,8 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    values = dict(payload.values)
+    if payload.remark and "备注" not in values:
+        values["备注"] = payload.remark
+    entry, message = service.run_action(entry_id, payload.action.strip(), values)
     return ActionResult(ok=entry is not None, message=message, entry=entry)

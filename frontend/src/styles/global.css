@@ -251,3 +251,20 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* 轴重校正核对 */
+.correction-note {
+  background: #eef3ea;
+  border: 1px solid var(--border);
+  border-left: 3px solid #ab6e29;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #344e40;
+  margin: 10px 0;
+}
+.correction-modal { width: min(760px, 100%); }
+.correction-table { margin: 12px 0; }
+.correction-table small.muted { color: var(--muted); margin-left: 4px; }
+.correction-raw { border: 1px solid var(--border); border-radius: 8px; grid-template-columns: repeat(4, 1fr); }
+.correction-adopted { font-size: 13px; color: #50665e; margin: 4px 0 12px; }

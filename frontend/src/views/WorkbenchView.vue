@@ -28,6 +28,10 @@
       </span>
     </p>
 
+    <p v-if="meta.correction" class="correction-note" data-testid="correction-note">
+      {{ meta.correction.note }}
+    </p>
+
     <form class="filter-bar" @submit.prevent="reload">
       <label v-for="field in filterFields" :key="field" class="filter-item">
         <span>{{ field }}</span>
@@ -56,7 +60,7 @@
               class="link"
               type="button"
               :data-testid="`action-${row.id}-${action}`"
-              @click="runAction(action, row)"
+              @click="startAction(action, row)"
             >
               {{ action }}
             </button>
@@ -86,6 +90,74 @@
       </form>
     </div>
 
+    <div v-if="showCorrection" class="modal-backdrop" data-testid="correction-modal">
+      <section class="modal correction-modal">
+        <h3>轴重校正核对 · {{ correction?.弯沉编号 }}</h3>
+        <dl class="dag-detail correction-raw">
+          <div>
+            <dt>原始读数</dt>
+            <dd data-testid="correction-raw">{{ correction?.原始读数 ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>加载轴重</dt>
+            <dd data-testid="correction-axle">{{ correction?.加载轴重 ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>仪器</dt>
+            <dd>{{ correction?.仪器 ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>项目门槛</dt>
+            <dd data-testid="correction-threshold">{{ correction?.项目门槛 ?? '—' }}</dd>
+          </div>
+        </dl>
+        <table class="data-table correction-table">
+          <thead>
+            <tr>
+              <th>校正表</th>
+              <th>适用区间</th>
+              <th>是否适用</th>
+              <th>校正值</th>
+              <th>本次采用</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in correction?.候选 ?? []"
+              :key="item.key"
+              :data-testid="`candidate-${item.key}`"
+              :data-applicable="item.applicable ? 'true' : 'false'"
+            >
+              <td>{{ item.name }}<small class="muted">（{{ item.source }}）</small></td>
+              <td>{{ item.min_axle }}～{{ item.max_axle }}</td>
+              <td>{{ item.applicable ? '是' : `否：${item.reason}` }}</td>
+              <td :data-testid="`candidate-value-${item.key}`">{{ item.result ?? '—' }}</td>
+              <td>
+                <input
+                  v-model="selectedTable"
+                  type="radio"
+                  :value="item.name"
+                  :disabled="!item.applicable"
+                  :data-testid="`candidate-pick-${item.key}`"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="correction?.已采用" class="correction-adopted" data-testid="correction-adopted">
+          已采用：{{ correction.已采用.采用校正表 }}，校正值 {{ correction.已采用.校正值 }}，
+          原始轴重 {{ correction.已采用.原始轴重 }}。
+        </p>
+        <p v-if="errorMessage" class="error-text" data-testid="correction-error">{{ errorMessage }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="showCorrection = false">取消</button>
+          <button class="btn primary" data-testid="submit-correction" type="button" :disabled="acting" @click="submitCorrection">
+            {{ acting ? '提交中…' : `确认${pendingAction}` }}
+          </button>
+        </div>
+      </section>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -100,10 +172,11 @@ import {
   createEntry,
   downloadEntries,
   listEntries,
+  loadCorrection,
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { CorrectionDetail, EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -165,14 +238,54 @@ async function submitCreate() {
   }
 }
 
-async function runAction(action: string, row: EntryRow) {
+async function runAction(action: string, row: EntryRow, values: Record<string, string> = {}) {
   errorMessage.value = ''
+  acting.value = true
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const result = await applyAction(meta.key, Number(row.id), action, values)
     if (!result.ok) throw new Error(result.message)
+    showCorrection.value = false
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    throw error
+  } finally {
+    acting.value = false
+  }
+}
+
+const showCorrection = ref(false)
+const acting = ref(false)
+const correction = ref<CorrectionDetail | null>(null)
+const selectedTable = ref('')
+const pendingAction = ref('')
+const pendingRow = ref<EntryRow | null>(null)
+
+async function startAction(action: string, row: EntryRow) {
+  if (!meta.correction || !meta.correction.actions.includes(action)) {
+    void runAction(action, row)
+    return
+  }
+  errorMessage.value = ''
+  pendingAction.value = action
+  pendingRow.value = row
+  selectedTable.value = ''
+  try {
+    correction.value = await loadCorrection(meta.key, Number(row.id))
+    showCorrection.value = true
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '轴重校正核对读取失败'
+  }
+}
+
+async function submitCorrection() {
+  if (!pendingRow.value) return
+  const payload: Record<string, string> = {}
+  if (selectedTable.value) payload['采用校正表'] = selectedTable.value
+  try {
+    await runAction(pendingAction.value, pendingRow.value, payload)
+  } catch {
+    // 失败原因已显示在页脚
   }
 }
 
